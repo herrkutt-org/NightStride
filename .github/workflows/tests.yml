@@ -1,0 +1,29 @@
+name: Tests
+on:
+  push:
+  pull_request:
+
+jobs:
+  package-tests:
+    name: Package tests
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v5
+      - name: Select Xcode
+        run: sudo xcode-select --switch /Applications/Xcode_27.1.app/Contents/Developer
+      - name: Run package tests
+        run: cd NightStrideKit && swift test
+
+  app-build:
+    name: Unsigned simulator build
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v5
+      - name: Select Xcode
+        run: sudo xcode-select --switch /Applications/Xcode_27.1.app/Contents/Developer
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate project
+        run: xcodegen generate
+      - name: Build
+        run: xcodebuild build -scheme NightStride -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO

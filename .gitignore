@@ -1,0 +1,11 @@
+*.xcodeproj
+.build/
+DerivedData/
+fastlane/report.xml
+fastlane/README.md
+*.ipa
+*.dSYM.zip
+*.mobileprovision
+buildlog/
+artifacts/
+.DS_Store
