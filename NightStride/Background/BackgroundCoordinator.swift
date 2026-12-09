@@ -2,6 +2,7 @@ import BackgroundTasks
 import Foundation
 import HealthKit
 import NightStrideKit
+import UIKit
 
 @MainActor
 final class BackgroundCoordinator {
@@ -44,11 +45,13 @@ final class BackgroundCoordinator {
         for identifier in [HKQuantityTypeIdentifier.stepCount, .heartRate] {
             let type = HKQuantityType(identifier)
             // Runs on a HealthKit background queue, so it must not be main-actor isolated.
+            // HealthKit's completion handler is called exactly once on every path: right away on
+            // error, otherwise after the sync (which the expiration handler cuts short).
             let query = HKObserverQuery(sampleType: type, predicate: nil) { @Sendable _, completionHandler, error in
                 nonisolated(unsafe) let done = completionHandler
                 guard error == nil else { done(); return }
-                Task {
-                    _ = await AppServices.shared.engine()?.run(force: false)
+                Task { @MainActor in
+                    await BackgroundCoordinator.shared.runForObserverWake()
                     done()
                 }
             }
@@ -57,11 +60,27 @@ final class BackgroundCoordinator {
         }
     }
 
+    /// Runs a sync inside a UIKit background task so an observer wake gets its time to upload.
+    /// Returns once the run is over; on expiry the run is cancelled (it stops at the next chunk).
+    private func runForObserverWake() async {
+        let run = Task { @MainActor in _ = await AppServices.shared.engine()?.run(force: false) }
+        let token = BackgroundTaskToken()
+        token.id = UIApplication.shared.beginBackgroundTask(withName: "nightstride.observer") {
+            // Expiration handler is @MainActor in the iOS 17+ SDK.
+            run.cancel()
+            token.end()
+        }
+        await run.value
+        token.end()
+    }
+
     /// Idempotent. Call at launch and again after HealthKit authorization is granted.
+    /// Uses the completion-handler API, a synchronous call on the main actor, so the main-actor
+    /// owned store never crosses into a nonisolated async SDK call.
     func enableBackgroundDelivery() async {
         guard HKHealthStore.isHealthDataAvailable() else { return }
         for identifier in [HKQuantityTypeIdentifier.stepCount, .heartRate] {
-            try? await store.enableBackgroundDelivery(for: HKQuantityType(identifier), frequency: .hourly)
+            store.enableBackgroundDelivery(for: HKQuantityType(identifier), frequency: .hourly) { _, _ in }
         }
     }
 

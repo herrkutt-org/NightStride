@@ -32,6 +32,9 @@ final class AppModel {
 
     @ObservationIgnored private let isPreview: Bool
     @ObservationIgnored private var connectTask: Task<Void, Never>?
+    /// Bumped by every connect and cancel. A connect attempt only writes state while its
+    /// generation is current, so a cancelled one that finishes late can't overwrite a newer one.
+    @ObservationIgnored private var connectGeneration = 0
     @ObservationIgnored private var services: AppServices { AppServices.shared }
 
     private static let serverKey = "nightstride.server"
@@ -120,7 +123,9 @@ final class AppModel {
         }
         isConnecting = true
         connectState = .idle
-        let task = Task { await self.runConnect(to: server) }
+        connectGeneration += 1
+        let generation = connectGeneration
+        let task = Task { await self.runConnect(to: server, generation: generation) }
         connectTask = task
         await task.value
         if connectTask == task {
@@ -132,15 +137,23 @@ final class AppModel {
     func cancelConnect() {
         connectTask?.cancel()
         connectTask = nil
+        connectGeneration += 1
         isConnecting = false
         connectState = .idle
     }
 
     func signOut() async {
         guard !isPreview else { return }
+        // Stop a running sync first so it can't write marks or status after the reset.
+        let engine = services.currentEngine
+        await engine?.stop()
+        // signOut clears the Keychain before its first suspension, so from here on `engine()`
+        // only hands out the cached engine until it is reset below.
         await services.tokens.signOut()
-        services.state.reset()
         services.resetEngine()
+        // Now `engine()` returns nil; stop anything that started on the old engine meanwhile.
+        await engine?.stop()
+        services.state.reset()
         stepsSparkline = []
         heartRateSparkline = []
         todaySteps = 0
@@ -150,41 +163,58 @@ final class AppModel {
         refresh()
     }
 
-    private func runConnect(to server: NocturneServer) async {
+    /// Writes `connectState` only while `generation` is the current connect attempt.
+    private func setConnectState(_ state: ConnectState, generation: Int) {
+        guard generation == connectGeneration else { return }
+        connectState = state
+    }
+
+    private func runConnect(to server: NocturneServer, generation: Int) async {
         let client = OAuthClient(server: server, transport: services.transport)
         do {
             let clientID = try await client.register()
             let auth = try await client.startDeviceAuthorization(clientID: clientID)
-            connectState = .waiting(userCode: auth.userCode,
-                                    url: auth.verificationURIComplete ?? auth.verificationURI,
-                                    expiresAt: auth.expiresAt)
-            guard let tokens = try await pollForApproval(client: client, clientID: clientID, auth: auth) else {
+            // Only open or show a link that stays on the user's own server, over https.
+            let link = [auth.verificationURIComplete, auth.verificationURI]
+                .compactMap { $0 }
+                .first { server.isTrustedLink($0) }
+            guard let link else {
+                setConnectState(.failed("Nocturne sent an unexpected sign-in link. Try again."), generation: generation)
                 return
             }
+            setConnectState(.waiting(userCode: auth.userCode, url: link, expiresAt: auth.expiresAt),
+                            generation: generation)
+            guard let tokens = try await pollForApproval(client: client, clientID: clientID, auth: auth,
+                                                         generation: generation) else {
+                return
+            }
+            // A cancelled or superseded attempt must not save its connection.
+            guard generation == connectGeneration, !Task.isCancelled else { return }
             do {
                 try services.credentialStore.save(Credentials(server: server, clientID: clientID, tokens: tokens))
             } catch {
-                connectState = .failed("Couldn't save the connection. Try again.")
+                setConnectState(.failed("Couldn't save the connection. Try again."), generation: generation)
                 return
             }
             await finishConnect(server: server)
         } catch is CancellationError {
-            connectState = .idle
+            setConnectState(.idle, generation: generation)
         } catch {
-            connectState = .failed("Couldn't reach Nocturne. Check the address and try again.")
+            setConnectState(.failed("Couldn't reach Nocturne. Check the address and try again."),
+                            generation: generation)
         }
     }
 
     /// Returns tokens on approval, or nil after setting `.failed` / on cancellation.
     private func pollForApproval(client: OAuthClient, clientID: String,
-                                 auth: DeviceAuthorization) async throws -> TokenSet? {
+                                 auth: DeviceAuthorization, generation: Int) async throws -> TokenSet? {
         var wait = max(auth.interval, 1)
         var consecutiveErrors = 0
         while true {
             try await Task.sleep(for: .seconds(wait))
             try Task.checkCancellation()
             if Date() >= auth.expiresAt {
-                connectState = .failed("The code expired. Try again.")
+                setConnectState(.failed("The code expired. Try again."), generation: generation)
                 return nil
             }
             let result: PollResult
@@ -206,10 +236,10 @@ final class AppModel {
             case .approved(let tokens):
                 return tokens
             case .denied:
-                connectState = .failed("Nocturne didn't approve the request. Try again.")
+                setConnectState(.failed("Nocturne didn't approve the request. Try again."), generation: generation)
                 return nil
             case .expired:
-                connectState = .failed("The code expired. Try again.")
+                setConnectState(.failed("The code expired. Try again."), generation: generation)
                 return nil
             }
         }

@@ -2,21 +2,11 @@ import SwiftUI
 import UIKit
 import NightStrideKit
 
-@MainActor
-final class BackgroundTaskToken {
-    var id = UIBackgroundTaskIdentifier.invalid
-
-    /// Ends the task once; later calls are no-ops.
-    func end() {
-        guard id != .invalid else { return }
-        UIApplication.shared.endBackgroundTask(id)
-        id = .invalid
-    }
-}
-
 final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        // First touch of AppServices: clears Keychain credentials left over from a previous install.
+        _ = AppServices.shared
         BackgroundCoordinator.shared.registerAtLaunch()
         return true
     }
@@ -34,6 +24,13 @@ struct NightStrideApp: App {
         token.id = UIApplication.shared.beginBackgroundTask(withName: "nightstride.sync") {
             // Expiration handler is @MainActor in the iOS 17+ SDK.
             token.end()
+        }
+        // Health access is asked for at Connect, but a reinstall keeps no Keychain items (see
+        // AppServices) and a user can reset access, so ask again whenever signed in. HealthKit
+        // only shows the sheet when access is still undetermined.
+        if model.isSignedIn {
+            try? await AppServices.shared.health.requestAuthorization()
+            await BackgroundCoordinator.shared.enableBackgroundDelivery()
         }
         await model.syncIfDue()
         await model.refreshFigures()
