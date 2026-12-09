@@ -108,7 +108,8 @@ public actor SyncEngine {
         var sent = 0
         do {
             try Task.checkCancellation()
-            let buckets = try await health.buckets(kind, in: window)
+            // Sorted so the per-chunk high-water mark never passes un-uploaded data.
+            let buckets = try await health.buckets(kind, in: window).sorted { $0.start < $1.start }
             let zone = timeZone()
             switch kind {
             case .steps:

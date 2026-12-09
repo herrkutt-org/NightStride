@@ -1,7 +1,8 @@
 import Foundation
 
 public protocol HealthSource: Sendable {
-    /// 5-minute buckets for `kind` within `interval`. Throws `HealthSourceError`.
+    /// 5-minute buckets for `kind` covering `interval`, in any order (the engine sorts them).
+    /// Throws `HealthSourceError`.
     func buckets(_ kind: ActivityKind, in interval: DateInterval) async throws -> [Bucket]
 }
 

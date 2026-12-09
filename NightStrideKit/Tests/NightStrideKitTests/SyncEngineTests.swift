@@ -95,6 +95,29 @@ private struct Rig {
         #expect(hrCall?.interval.start == mark.addingTimeInterval(-SyncWindow.overlap))
     }
 
+    @Test func unorderedBucketsDoNotAdvanceMarkPastUnuploadedData() async {
+        let rig = Rig()
+        let start = windowEnd.addingTimeInterval(-SyncWindow.backfill)
+        let ordered = makeBuckets(from: start, count: 1500, value: 70)
+        let shuffled = (0..<1500).map { ordered[($0 * 7919) % 1500] }
+        #expect(shuffled != ordered)
+        rig.health.set(shuffled, for: .heartRate)
+        await rig.uploader.failHeartRates(onCall: 2, with: UploadError.network("offline"))
+
+        let outcome = await rig.engine.run(force: false)
+
+        #expect(outcome == .failed("Couldn't reach Nocturne. Will try again later."))
+        let mark = ordered[999].start.addingTimeInterval(300)
+        #expect(rig.state.highWaterMark(.heartRate) == mark)
+
+        await rig.uploader.clearFailures()
+        _ = await rig.engine.run(force: true)
+        let retryWindow = rig.health.calls.last { $0.kind == .heartRate }!.interval
+        #expect(ordered[1000...].allSatisfy { retryWindow.contains($0.start) })
+        let uploaded = await rig.uploader.heartRateBatches.flatMap { $0 }.map(\.timestamp)
+        #expect(Set(ordered.map(\.start)).isSubset(of: Set(uploaded)))
+    }
+
     @Test func lockedHealthSkipsWithoutAdvancing() async {
         let rig = Rig()
         let previous = SyncStatus(lastSuccess: now.addingTimeInterval(-90_000), lastError: "old error")
