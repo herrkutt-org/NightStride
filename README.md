@@ -97,6 +97,6 @@ Health data cannot be read while the phone is locked. If a sync is due while the
 
 - [Nocturne](https://github.com/nightscout/nocturne) and the Nightscout community.
 - The browser-build approach comes from LoopWorkspace.
-- The app is designed to match Nocturne's look. When the Cabin and Montserrat fonts are bundled (see `NightStride/Theme/Fonts/README.md`), they are used under the SIL Open Font License. Until then the app uses the system font.
+- The app is designed to match Nocturne's look. It bundles the Cabin and Montserrat fonts, used under the SIL Open Font License 1.1 (see `NightStride/Theme/Fonts/`).
 
 NightStride is not affiliated with or endorsed by Nocturne, Nightscout or Loop.

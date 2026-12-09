@@ -1,13 +1,13 @@
 # Bundled fonts
 
-Drop these files here (SIL Open Font License, from github.com/google/fonts):
+Both fonts are under the SIL Open Font License 1.1 (licence texts alongside), from github.com/google/fonts:
 
-| Source path in google/fonts | Save as |
+| Source path in google/fonts | Saved as |
 | --- | --- |
-| `ofl/cabin/Cabin[wdth,wght].ttf` | `Cabin-VariableFont_wdth,wght.ttf` |
-| `ofl/montserrat/Montserrat[wght].ttf` | `Montserrat-VariableFont_wght.ttf` |
+| `ofl/cabin/Cabin[wdth,wght].ttf` | `Cabin-Variable.ttf` |
+| `ofl/montserrat/Montserrat[wght].ttf` | `Montserrat-Variable.ttf` |
 | `ofl/cabin/OFL.txt` | `OFL-Cabin.txt` |
 | `ofl/montserrat/OFL.txt` | `OFL-Montserrat.txt` |
 
-Then add both `.ttf` file names to `UIAppFonts` in `NightStride/Resources/Info.plist`.
-Until the files exist, `ThemeFont` falls back to the system font.
+They are registered through `UIAppFonts` in `NightStride/Resources/Info.plist`.
+If a font can't be found at runtime, `ThemeFont` falls back to the system font.
