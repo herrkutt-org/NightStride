@@ -35,15 +35,16 @@ public actor TokenManager {
     }
 
     public func signOut() async {
+        // Everything up to the revoke runs without suspending: cancel any refresh and clear the
+        // store first, so a caller entering during the revoke sees "signed out" and can neither
+        // start a new refresh nor be handed the old access token.
+        let credentials = try? store.load()
         refreshTask?.cancel()
         refreshTask = nil
-        guard let credentials = try? store.load() else {
-            try? store.clear()
-            return
-        }
+        try? store.clear()
+        guard let credentials else { return }
         let client = OAuthClient(server: credentials.server, transport: transport, now: now)
         try? await client.revoke(clientID: credentials.clientID, token: credentials.tokens.refreshToken)
-        try? store.clear()
     }
 
     /// Runs on the actor. There is no suspension between the cancellation check and the save,

@@ -104,4 +104,29 @@ private let refreshBody = #"{"access_token":"at-new","refresh_token":"rt-new","t
         #expect(await t.requests.count == 1)
         #expect(try store.load() == nil)
     }
+
+    @Test func signOutDuringPendingRefreshDiscardsIt() async throws {
+        let t = FakeTransport(responses: [(200, refreshBody), (200, "")], delay: .milliseconds(200))
+        let store = InMemoryCredentialStore(credentials(expiresIn: 0))
+        let m = TokenManager(store: store, transport: t, now: { fixedNow })
+        let waiter = Task { try await m.validAccessToken() }
+        while await t.requests.isEmpty { await Task.yield() }  // refresh request is in flight
+        await m.signOut()
+        let result = await waiter.result
+        #expect(throws: (any Error).self) { try result.get() }
+        #expect(try store.load() == nil)
+    }
+
+    @Test func refreshDuringSignOutRevokeIsRefused() async throws {
+        let t = FakeTransport(responses: [(200, "")], delay: .milliseconds(200))
+        let store = InMemoryCredentialStore(credentials(expiresIn: 0))
+        let m = TokenManager(store: store, transport: t, now: { fixedNow })
+        let signOut = Task { await m.signOut() }
+        while await t.requests.isEmpty { await Task.yield() }  // revoke is in flight
+        await #expect(throws: AuthError.signedOut) { try await m.validAccessToken() }
+        await signOut.value
+        let paths = await t.requests.compactMap { $0.url?.path }
+        #expect(paths == ["/api/oauth/revoke"])
+        #expect(try store.load() == nil)
+    }
 }
