@@ -80,3 +80,20 @@ private func bodyString(_ r: URLRequest) -> String { String(decoding: r.httpBody
         #expect(bodyString(r).contains("token_type_hint=refresh_token"))
     }
 }
+
+@Suite struct VerificationURLTests {
+    private let server = try! NocturneServer(userInput: "you.example.com:8443")
+
+    @Test func acceptsHTTPSOnServerHost() {
+        #expect(server.isTrustedLink(URL(string: "https://you.example.com/device?code=AB")!))
+        #expect(server.isTrustedLink(URL(string: "https://YOU.example.com:8443/device")!))
+    }
+
+    @Test func rejectsOtherSchemesAndHosts() {
+        #expect(!server.isTrustedLink(URL(string: "http://you.example.com/device")!))
+        #expect(!server.isTrustedLink(URL(string: "https://evil.example.com/device")!))
+        #expect(!server.isTrustedLink(URL(string: "https://you.example.com.evil.com/device")!))
+        #expect(!server.isTrustedLink(URL(string: "nightstride://you.example.com")!))
+        #expect(!server.isTrustedLink(URL(string: "mailto:you@you.example.com")!))
+    }
+}

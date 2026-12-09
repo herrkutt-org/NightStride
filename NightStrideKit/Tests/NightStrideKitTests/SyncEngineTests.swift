@@ -84,7 +84,8 @@ private struct Rig {
         #expect(outcome == .failed("Couldn't reach Nocturne. Will try again later."))
         let mark = buckets[1999].start.addingTimeInterval(300)
         #expect(rig.state.highWaterMark(.heartRate) == mark)
-        #expect(rig.state.highWaterMark(.steps) == windowEnd)
+        // No step buckets came back, so the steps mark stays put (denied access looks like this).
+        #expect(rig.state.highWaterMark(.steps) == nil)
         #expect(rig.state.status().lastSuccess == nil)
         #expect(rig.state.status().sentHeartRates == 2000)
 
@@ -186,5 +187,83 @@ private struct Rig {
         #expect(status.sentSteps == 0)
         #expect(status.sentHeartRates == 6)
         #expect(status.lastSuccess == nil)
+    }
+
+    @Test func emptySourceLeavesMarkUnchanged() async {
+        let rig = Rig()
+        let before = Date(timeIntervalSince1970: 1_799_000_000)
+        rig.state.setHighWaterMark(before, for: .steps)
+
+        let outcome = await rig.engine.run(force: true)
+
+        #expect(outcome == .uploaded(steps: 0, heartRates: 0))
+        #expect(rig.state.highWaterMark(.steps) == before)
+        #expect(rig.state.highWaterMark(.heartRate) == nil)
+        // Still nil, so the next run backfills the full 30 days once access is granted.
+        _ = await rig.engine.run(force: true)
+        let hrCall = rig.health.calls.last { $0.kind == .heartRate }
+        #expect(hrCall?.interval.start == windowEnd.addingTimeInterval(-SyncWindow.backfill))
+    }
+
+    @Test func nonEmptySourceAdvancesMarkToWindowEnd() async {
+        let rig = Rig()
+        let before = Date(timeIntervalSince1970: 1_799_000_000)
+        rig.state.setHighWaterMark(before, for: .steps)
+        // Only zero-step buckets: nothing is uploaded, but HealthKit did answer.
+        rig.health.set(makeBuckets(from: before, count: 3, value: 0), for: .steps)
+
+        let outcome = await rig.engine.run(force: true)
+
+        #expect(outcome == .uploaded(steps: 0, heartRates: 0))
+        #expect(rig.state.highWaterMark(.steps) == windowEnd)
+    }
+
+    @Test func stopDuringRunPreventsLaterWrites() async {
+        let rig = Rig()
+        let start = windowEnd.addingTimeInterval(-SyncWindow.backfill)
+        rig.health.set(makeBuckets(from: start, count: 4), for: .steps)
+        rig.health.set(makeBuckets(from: start, count: 4, value: 60), for: .heartRate)
+        await rig.uploader.holdFirstUpload()
+
+        let first = Task { await rig.engine.run(force: true) }
+        await rig.uploader.waitUntilHeld()
+        let stopping = Task { await rig.engine.stop() }
+        // stop() must wait for the in-flight upload, so let it finish.
+        await rig.uploader.release()
+        await stopping.value
+        rig.state.reset()
+
+        let outcome = await first.value
+        #expect(outcome == .failed("Upload paused. It'll continue next time."))
+        #expect(rig.state.highWaterMark(.steps) == nil)
+        #expect(rig.state.highWaterMark(.heartRate) == nil)
+        #expect(rig.state.status() == SyncStatus())
+        #expect(await rig.uploader.heartRateBatches.isEmpty)
+
+        // A stopped engine can run again.
+        let again = await rig.engine.run(force: true)
+        #expect(again == .uploaded(steps: 4, heartRates: 4))
+    }
+
+    @Test func stopWhenIdleReturns() async {
+        let rig = Rig()
+        await rig.engine.stop()
+        #expect(await rig.engine.run(force: true) == .uploaded(steps: 0, heartRates: 0))
+    }
+
+    @Test func cancellingTheCallerPausesTheRun() async {
+        let rig = Rig()
+        let start = windowEnd.addingTimeInterval(-SyncWindow.backfill)
+        rig.health.set(makeBuckets(from: start, count: 4), for: .steps)
+        rig.health.set(makeBuckets(from: start, count: 4, value: 60), for: .heartRate)
+        await rig.uploader.holdFirstUpload()
+
+        let first = Task { await rig.engine.run(force: true) }
+        await rig.uploader.waitUntilHeld()
+        first.cancel()
+        await rig.uploader.release()
+
+        #expect(await first.value == .failed("Upload paused. It'll continue next time."))
+        #expect(await rig.uploader.heartRateBatches.isEmpty)
     }
 }

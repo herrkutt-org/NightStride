@@ -19,12 +19,13 @@ public actor SyncEngine {
     private let state: SyncStateStore
     private let timeZone: @Sendable () -> TimeZone
     private let now: @Sendable () -> Date
-    private var isRunning = false
+    /// The in-flight run. Set before the first suspension point so a concurrent call sees it.
+    private var current: Task<SyncOutcome, Never>?
 
     public init(health: HealthSource,
                 uploader: RecordUploading,
                 state: SyncStateStore,
-                timeZone: @escaping @Sendable () -> TimeZone = { .current },
+                timeZone: @escaping @Sendable () -> TimeZone = { .autoupdatingCurrent },
                 now: @escaping @Sendable () -> Date = Date.init) {
         self.health = health
         self.uploader = uploader
@@ -33,12 +34,31 @@ public actor SyncEngine {
         self.now = now
     }
 
+    /// Runs one sync, or returns `.alreadyRunning` if another caller's run is in flight.
+    /// Cancelling the caller cancels the run.
     public func run(force: Bool) async -> SyncOutcome {
-        // Set before the first suspension point so a concurrent call sees it.
-        guard !isRunning else { return .alreadyRunning }
-        isRunning = true
-        defer { isRunning = false }
+        guard current == nil else { return .alreadyRunning }
+        let task = Task { await self.perform(force: force) }
+        current = task
+        let outcome = await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+        if current == task { current = nil }
+        return outcome
+    }
 
+    /// Cancels the in-flight run, if any, and returns once it has finished, so nothing it
+    /// writes can land after this returns (call before resetting state on sign-out).
+    public func stop() async {
+        guard let task = current else { return }
+        task.cancel()
+        _ = await task.value
+        if current == task { current = nil }
+    }
+
+    private func perform(force: Bool) async -> SyncOutcome {
         let start = now()
         var status = state.status()
         if !force && !SchedulePolicy.isDue(lastSuccess: status.lastSuccess, interval: state.interval, now: start) {
@@ -106,10 +126,12 @@ public actor SyncEngine {
             return 0
         }
         var sent = 0
+        var received = 0
         do {
             try Task.checkCancellation()
             // Sorted so the per-chunk high-water mark never passes un-uploaded data.
             let buckets = try await health.buckets(kind, in: window).sorted { $0.start < $1.start }
+            received = buckets.count
             let zone = timeZone()
             switch kind {
             case .steps:
@@ -136,7 +158,10 @@ public actor SyncEngine {
         } catch {
             throw UploadedPartially(cause: error, sent: sent)
         }
-        state.setHighWaterMark(window.end, for: kind)
+        // No buckets at all is what denied or undetermined Health access looks like, so the mark
+        // stays put and the backfill still happens once access is granted. The next window is
+        // simply larger (still capped at 30 days by SyncWindow).
+        if received > 0 { state.setHighWaterMark(window.end, for: kind) }
         return sent
     }
 

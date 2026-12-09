@@ -21,4 +21,12 @@ public struct NocturneServer: Sendable, Equatable, Codable {
         guard let url = out.url else { throw .invalid }
         self.baseURL = url
     }
+
+    /// True when `url` is an https link on this server's host, so a sign-in link sent by the
+    /// server can be opened without sending the user somewhere else.
+    public func isTrustedLink(_ url: URL) -> Bool {
+        guard url.scheme?.lowercased() == "https",
+              let host = url.host?.lowercased(), let own = baseURL.host?.lowercased() else { return false }
+        return host == own
+    }
 }

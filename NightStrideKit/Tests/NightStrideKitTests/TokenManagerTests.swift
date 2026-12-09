@@ -129,4 +129,70 @@ private let refreshBody = #"{"access_token":"at-new","refresh_token":"rt-new","t
         #expect(paths == ["/api/oauth/revoke"])
         #expect(try store.load() == nil)
     }
+
+    @Test func failedSaveKeepsRotatedTokensAndRetries() async throws {
+        let newer = #"{"access_token":"at-newer","refresh_token":"rt-newer","token_type":"Bearer","expires_in":3600}"#
+        let t = FakeTransport(responses: [(200, refreshBody), (200, newer)])
+        let store = FlakyCredentialStore(credentials(expiresIn: 0), failingSaves: 2)
+        let m = TokenManager(store: store, transport: t, now: { fixedNow })
+
+        #expect(try await m.validAccessToken() == "at-new")
+        #expect(try store.load()?.tokens.refreshToken == "rt-old")  // save #1 failed
+
+        // Save retry fails again (#2), but the cached rotated token is still used, not rt-old.
+        #expect(try await m.validAccessToken(forceRefresh: true) == "at-newer")
+        let reqs = await t.requests
+        #expect(reqs.count == 2)
+        #expect(bodyString(reqs[1]) == "grant_type=refresh_token&refresh_token=rt-new&client_id=abc")
+        #expect(try store.load()?.tokens.refreshToken == "rt-newer")
+    }
+
+    @Test func failedSaveIsRetriedOnNextCall() async throws {
+        let t = FakeTransport(responses: [(200, refreshBody)])
+        let store = FlakyCredentialStore(credentials(expiresIn: 0), failingSaves: 1)
+        let m = TokenManager(store: store, transport: t, now: { fixedNow })
+
+        #expect(try await m.validAccessToken() == "at-new")
+        #expect(try store.load()?.tokens.refreshToken == "rt-old")
+        #expect(try await m.validAccessToken() == "at-new")
+        #expect(await t.requests.count == 1)
+        #expect(try store.load()?.tokens == TokenSet(accessToken: "at-new", refreshToken: "rt-new",
+                                                      expiresAt: fixedNow.addingTimeInterval(3600)))
+    }
+
+    @Test func signOutRevokesUnsavedRotatedTokenAndForgetsIt() async throws {
+        let t = FakeTransport(responses: [(200, refreshBody), (200, "")])
+        let store = FlakyCredentialStore(credentials(expiresIn: 0), failingSaves: 1)
+        let m = TokenManager(store: store, transport: t, now: { fixedNow })
+        #expect(try await m.validAccessToken() == "at-new")
+        await m.signOut()
+        let reqs = await t.requests
+        #expect(bodyString(reqs[1]) == "token=rt-new&token_type_hint=refresh_token&client_id=abc")
+        #expect(try store.load() == nil)
+        await #expect(throws: AuthError.signedOut) { try await m.validAccessToken() }
+    }
+}
+
+/// An in-memory store whose first `failingSaves` saves throw.
+private final class FlakyCredentialStore: CredentialStore, @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Credentials?
+    private var failuresLeft: Int
+
+    init(_ initial: Credentials?, failingSaves: Int) {
+        value = initial
+        failuresLeft = failingSaves
+    }
+
+    func load() throws -> Credentials? { lock.withLock { value } }
+    func save(_ c: Credentials) throws {
+        try lock.withLock {
+            if failuresLeft > 0 {
+                failuresLeft -= 1
+                throw KeychainError(status: -25308)
+            }
+            value = c
+        }
+    }
+    func clear() throws { lock.withLock { value = nil } }
 }
