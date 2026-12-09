@@ -36,12 +36,13 @@ struct NightStrideApp: App {
             token.end()
         }
         await model.syncIfDue()
+        await model.refreshFigures()
         token.end()
     }
 
     var body: some Scene {
         WindowGroup {
-            Text("NightStride")
+            MainView(model: model)
                 .onChange(of: scenePhase, initial: true) { _, phase in
                     switch phase {
                     case .active:

@@ -98,10 +98,12 @@ enum ThemeFont {
         custom("Montserrat", size: 12, weight: .bold)
     }
 
+    /// Scales with Dynamic Type in both branches. Bundled variable fonts report their
+    /// default face as the first name for the family.
     private static func custom(_ name: String, size: CGFloat, weight: Font.Weight) -> Font {
-        if UIFont(name: name, size: size) != nil {
-            return .custom(name, size: size).weight(weight)
+        if let face = UIFont.fontNames(forFamilyName: name).first {
+            return .custom(face, size: size, relativeTo: .body).weight(weight)
         }
-        return .system(size: size, weight: weight)
+        return .system(size: UIFontMetrics.default.scaledValue(for: size), weight: weight)
     }
 }
