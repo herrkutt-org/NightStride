@@ -10,13 +10,12 @@ targets:
     type: application
     platform: iOS
     sources:
-      - NightStride
+      - path: NightStride
+        excludes:
+          - "Resources/Info.plist"
+          - "Resources/NightStride.entitlements"
     dependencies:
       - package: NightStrideKit
-    info:
-      path: NightStride/Resources/Info.plist
-    entitlements:
-      path: NightStride/Resources/NightStride.entitlements
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.$(DEVELOPMENT_TEAM).nightstride
@@ -24,7 +23,9 @@ targets:
         CURRENT_PROJECT_VERSION: "1"
         CODE_SIGN_STYLE: Manual
         TARGETED_DEVICE_FAMILY: "1"
-        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: "YES"
+        INFOPLIST_FILE: NightStride/Resources/Info.plist
+        GENERATE_INFOPLIST_FILE: "NO"
+        CODE_SIGN_ENTITLEMENTS: NightStride/Resources/NightStride.entitlements
 schemes:
   NightStride:
     build:
