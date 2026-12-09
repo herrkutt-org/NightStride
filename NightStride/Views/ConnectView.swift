@@ -45,7 +45,7 @@ struct ConnectView: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .submitLabel(.go)
-                        .onSubmit(connect)
+                        .onSubmit { connect() }
                 }
                 if case .failed(let message) = model.connectState {
                     Label(message, systemImage: "exclamationmark.triangle")
@@ -55,7 +55,7 @@ struct ConnectView: View {
                 }
             }
 
-            Button(action: connect) {
+            Button { connect() } label: {
                 HStack(spacing: 8) {
                     if model.isConnecting { ProgressView() }
                     Text(model.isConnecting ? "Connecting" : "Connect")

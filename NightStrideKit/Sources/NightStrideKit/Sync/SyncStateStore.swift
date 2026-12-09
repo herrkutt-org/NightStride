@@ -23,6 +23,8 @@ public protocol SyncStateStore: AnyObject, Sendable {
     func status() -> SyncStatus
     func setStatus(_ s: SyncStatus)
     var interval: UploadInterval { get set }
+    /// Clears high-water marks and status (used on sign-out); keeps the interval.
+    func reset()
 }
 
 public final class UserDefaultsSyncStateStore: SyncStateStore, @unchecked Sendable {
@@ -61,6 +63,13 @@ public final class UserDefaultsSyncStateStore: SyncStateStore, @unchecked Sendab
         }
     }
 
+    public func reset() {
+        lock.withLock {
+            for kind in ActivityKind.allCases { defaults.removeObject(forKey: markKey(kind)) }
+            defaults.removeObject(forKey: Self.statusKey)
+        }
+    }
+
     public var interval: UploadInterval {
         get {
             lock.withLock {
@@ -83,6 +92,12 @@ public final class InMemorySyncStateStore: SyncStateStore, @unchecked Sendable {
     public func setHighWaterMark(_ d: Date, for k: ActivityKind) { lock.withLock { marks[k] = d } }
     public func status() -> SyncStatus { lock.withLock { currentStatus } }
     public func setStatus(_ s: SyncStatus) { lock.withLock { currentStatus = s } }
+    public func reset() {
+        lock.withLock {
+            marks = [:]
+            currentStatus = SyncStatus()
+        }
+    }
     public var interval: UploadInterval {
         get { lock.withLock { currentInterval } }
         set { lock.withLock { currentInterval = newValue } }

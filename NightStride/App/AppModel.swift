@@ -139,6 +139,7 @@ final class AppModel {
     func signOut() async {
         guard !isPreview else { return }
         await services.tokens.signOut()
+        services.state.reset()
         services.resetEngine()
         stepsSparkline = []
         heartRateSparkline = []
