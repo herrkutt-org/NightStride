@@ -80,7 +80,7 @@ final class BackgroundCoordinator {
     func enableBackgroundDelivery() async {
         guard HKHealthStore.isHealthDataAvailable() else { return }
         for identifier in [HKQuantityTypeIdentifier.stepCount, .heartRate] {
-            store.enableBackgroundDelivery(for: HKQuantityType(identifier), frequency: .hourly) { _, _ in }
+            store.enableBackgroundDelivery(for: HKQuantityType(identifier), frequency: .hourly) { @Sendable _, _ in }
         }
     }
 

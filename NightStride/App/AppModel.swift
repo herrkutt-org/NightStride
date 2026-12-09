@@ -150,9 +150,12 @@ final class AppModel {
         // signOut clears the Keychain before its first suspension, so from here on `engine()`
         // only hands out the cached engine until it is reset below.
         await services.tokens.signOut()
+        // An observer or refresh wake may have created a new engine while signOut was suspended.
+        let late = services.currentEngine
         services.resetEngine()
-        // Now `engine()` returns nil; stop anything that started on the old engine meanwhile.
+        // Now `engine()` returns nil; stop anything that started on either engine meanwhile.
         await engine?.stop()
+        if late !== engine { await late?.stop() }
         services.state.reset()
         stepsSparkline = []
         heartRateSparkline = []
