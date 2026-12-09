@@ -22,6 +22,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.$(DEVELOPMENT_TEAM).nightstride
         MARKETING_VERSION: "1.0"
         CURRENT_PROJECT_VERSION: "1"
+        VERSIONING_SYSTEM: apple-generic
         CODE_SIGN_STYLE: Manual
         TARGETED_DEVICE_FAMILY: "1"
         INFOPLIST_FILE: NightStride/Resources/Info.plist

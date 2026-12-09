@@ -71,8 +71,7 @@ platform :ios do
       output_name: "NightStride.ipa",
       configuration: "Release",
       destination: 'generic/platform=iOS',
-      buildlog_path: 'buildlog',
-      xcargs: "DEVELOPMENT_TEAM=#{TEAMID} PRODUCT_BUNDLE_IDENTIFIER=#{APP_IDENTIFIER}"
+      buildlog_path: 'buildlog'
     )
 
     copy_artifacts(
@@ -140,6 +139,7 @@ platform :ios do
     match(
       type: "appstore",
       force: false,
+      renew_expired_certs: false,
       verbose: true,
       git_basic_authorization: Base64.strict_encode64("#{GITHUB_REPOSITORY_OWNER}:#{GH_PAT}"),
       app_identifier: [APP_IDENTIFIER]
