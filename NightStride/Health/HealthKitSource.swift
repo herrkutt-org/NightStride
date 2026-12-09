@@ -26,6 +26,7 @@ final class HealthKitSource: HealthSource, @unchecked Sendable {
         }
         let predicate = HKQuery.predicateForSamples(withStart: interval.start, end: interval.end,
                                                     options: .strictStartDate)
+        let unit = beatsPerMinute
         let query = HKStatisticsCollectionQuery(quantityType: type,
                                                 quantitySamplePredicate: predicate,
                                                 options: options,
@@ -44,7 +45,7 @@ final class HealthKitSource: HealthSource, @unchecked Sendable {
                         guard let quantity else { return }
                         let value = kind == .steps
                             ? quantity.doubleValue(for: .count())
-                            : quantity.doubleValue(for: beatsPerMinute)
+                            : quantity.doubleValue(for: unit)
                         guard value > 0 else { return }
                         buckets.append(Bucket(start: statistics.startDate, value: value))
                     }
