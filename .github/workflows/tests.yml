@@ -26,4 +26,4 @@ jobs:
       - name: Generate project
         run: xcodegen generate
       - name: Build
-        run: xcodebuild build -scheme NightStride -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO
+        run: xcodebuild build -scheme NightStride -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO DEVELOPMENT_TEAM=0000000000

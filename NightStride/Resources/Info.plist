@@ -24,10 +24,11 @@
 	<string>NightStride</string>
 	<key>NSHealthShareUsageDescription</key>
 	<string>NightStride reads your steps and heart rate so it can send them to your Nocturne server.</string>
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>NightStride doesn't write to Apple Health.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>
-		<string>processing</string>
 	</array>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
