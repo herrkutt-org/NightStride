@@ -16,14 +16,31 @@ struct NightStrideApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @State private var model = AppModel()
 
+    /// Lets a sync that started in the foreground keep running briefly after backgrounding.
+    private func runForegroundSync() async {
+        let app = UIApplication.shared
+        var id = UIBackgroundTaskIdentifier.invalid
+        id = app.beginBackgroundTask(withName: "nightstride.sync") {
+            app.endBackgroundTask(id)
+            id = .invalid
+        }
+        await model.syncIfDue()
+        if id != .invalid { app.endBackgroundTask(id) }
+    }
+
     var body: some Scene {
         WindowGroup {
             Text("NightStride")
-                .task(id: scenePhase) {
-                    if scenePhase == .active { await model.syncIfDue() }
-                }
-                .onChange(of: scenePhase) { _, phase in
-                    if phase == .background { BackgroundCoordinator.shared.scheduleNextRefresh() }
+                .onChange(of: scenePhase, initial: true) { _, phase in
+                    switch phase {
+                    case .active:
+                        // Unstructured on purpose: leaving .active must not cancel a running sync.
+                        Task { await runForegroundSync() }
+                    case .background:
+                        BackgroundCoordinator.shared.scheduleNextRefresh()
+                    default:
+                        break
+                    }
                 }
         }
     }

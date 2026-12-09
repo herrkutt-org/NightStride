@@ -16,6 +16,7 @@ final class BackgroundCoordinator {
     /// Must run before `application(_:didFinishLaunchingWithOptions:)` returns.
     func registerAtLaunch() {
         BGTaskScheduler.shared.register(forTaskWithIdentifier: Self.taskID, using: .main) { task in
+            nonisolated(unsafe) let task = task
             MainActor.assumeIsolated {
                 if let task = task as? BGAppRefreshTask {
                     BackgroundCoordinator.shared.handleRefresh(task)
@@ -25,6 +26,7 @@ final class BackgroundCoordinator {
             }
         }
         enableHealthObservers()
+        Task { await enableBackgroundDelivery() }
         scheduleNextRefresh()
     }
 
@@ -52,7 +54,14 @@ final class BackgroundCoordinator {
             }
             store.execute(query)
             observers.append(query)
-            Task { try? await store.enableBackgroundDelivery(for: type, frequency: .hourly) }
+        }
+    }
+
+    /// Idempotent. Call at launch and again after HealthKit authorization is granted.
+    func enableBackgroundDelivery() async {
+        guard HKHealthStore.isHealthDataAvailable() else { return }
+        for identifier in [HKQuantityTypeIdentifier.stepCount, .heartRate] {
+            try? await store.enableBackgroundDelivery(for: HKQuantityType(identifier), frequency: .hourly)
         }
     }
 
@@ -62,8 +71,8 @@ final class BackgroundCoordinator {
             if let engine = AppServices.shared.engine() {
                 if case .failed = await engine.run(force: false) { success = false }
             }
-            task.setTaskCompleted(success: success)
             scheduleNextRefresh()
+            task.setTaskCompleted(success: success)
         }
         task.expirationHandler = { @Sendable in work.cancel() }
     }

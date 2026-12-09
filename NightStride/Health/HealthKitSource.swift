@@ -7,13 +7,13 @@ import NightStrideKit
 final class HealthKitSource: HealthSource, @unchecked Sendable {
     private let store = HKHealthStore()
 
-    private static let steps = HKQuantityType(.stepCount)
-    private static let heartRate = HKQuantityType(.heartRate)
-    private static let beatsPerMinute = HKUnit.count().unitDivided(by: .minute())
+    private let steps = HKQuantityType(.stepCount)
+    private let heartRate = HKQuantityType(.heartRate)
+    private let beatsPerMinute = HKUnit.count().unitDivided(by: .minute())
 
     func requestAuthorization() async throws {
         guard HKHealthStore.isHealthDataAvailable() else { throw HealthSourceError.unavailable }
-        try await store.requestAuthorization(toShare: [], read: [Self.steps, Self.heartRate])
+        try await store.requestAuthorization(toShare: [], read: [steps, heartRate])
     }
 
     func buckets(_ kind: ActivityKind, in interval: DateInterval) async throws -> [Bucket] {
@@ -21,8 +21,8 @@ final class HealthKitSource: HealthSource, @unchecked Sendable {
         let type: HKQuantityType
         let options: HKStatisticsOptions
         switch kind {
-        case .steps: (type, options) = (Self.steps, .cumulativeSum)
-        case .heartRate: (type, options) = (Self.heartRate, .discreteAverage)
+        case .steps: (type, options) = (steps, .cumulativeSum)
+        case .heartRate: (type, options) = (heartRate, .discreteAverage)
         }
         let predicate = HKQuery.predicateForSamples(withStart: interval.start, end: interval.end,
                                                     options: .strictStartDate)
@@ -44,7 +44,7 @@ final class HealthKitSource: HealthSource, @unchecked Sendable {
                         guard let quantity else { return }
                         let value = kind == .steps
                             ? quantity.doubleValue(for: .count())
-                            : quantity.doubleValue(for: Self.beatsPerMinute)
+                            : quantity.doubleValue(for: beatsPerMinute)
                         guard value > 0 else { return }
                         buckets.append(Bucket(start: statistics.startDate, value: value))
                     }
