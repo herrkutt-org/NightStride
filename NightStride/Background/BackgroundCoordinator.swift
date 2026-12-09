@@ -71,7 +71,7 @@ final class BackgroundCoordinator {
             if let engine = AppServices.shared.engine() {
                 if case .failed = await engine.run(force: false) { success = false }
             }
-            scheduleNextRefresh()
+            self.scheduleNextRefresh()
             task.setTaskCompleted(success: success)
         }
         task.expirationHandler = { @Sendable in work.cancel() }

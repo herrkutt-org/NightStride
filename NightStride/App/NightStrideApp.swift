@@ -2,6 +2,18 @@ import SwiftUI
 import UIKit
 import NightStrideKit
 
+@MainActor
+final class BackgroundTaskToken {
+    var id = UIBackgroundTaskIdentifier.invalid
+
+    /// Ends the task once; later calls are no-ops.
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
+    }
+}
+
 final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
@@ -18,14 +30,13 @@ struct NightStrideApp: App {
 
     /// Lets a sync that started in the foreground keep running briefly after backgrounding.
     private func runForegroundSync() async {
-        let app = UIApplication.shared
-        var id = UIBackgroundTaskIdentifier.invalid
-        id = app.beginBackgroundTask(withName: "nightstride.sync") {
-            app.endBackgroundTask(id)
-            id = .invalid
+        let token = BackgroundTaskToken()
+        token.id = UIApplication.shared.beginBackgroundTask(withName: "nightstride.sync") {
+            // Expiration handler is @MainActor in the iOS 17+ SDK.
+            token.end()
         }
         await model.syncIfDue()
-        if id != .invalid { app.endBackgroundTask(id) }
+        token.end()
     }
 
     var body: some Scene {
