@@ -47,13 +47,21 @@ public struct NocturneUploader: RecordUploading {
         switch status {
         case 200..<300: return
         case 403: throw UploadError.forbidden
+        case 408, 429: throw UploadError.server(status)
         case 400..<500: throw UploadError.validation(Self.message(from: data))
         default: throw UploadError.server(status)
         }
     }
 
     private func send(_ body: Data, path: String, forceRefresh: Bool) async throws -> (Data, Int) {
-        let token = try await tokens.validAccessToken(forceRefresh: forceRefresh)
+        let token: String
+        do {
+            token = try await tokens.validAccessToken(forceRefresh: forceRefresh)
+        } catch let error as AuthError {
+            throw error
+        } catch {
+            throw UploadError.network(error.localizedDescription)
+        }
         var request = URLRequest(url: server.baseURL.appendingPathComponent(path))
         request.httpMethod = "POST"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")

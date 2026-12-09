@@ -114,4 +114,42 @@ private func expectUploadError(_ expected: UploadError, _ body: () async throws 
         let (u, _) = makeUploader([(200, "")])
         try await u.uploadSteps(stepRecords(1000))
     }
+
+    @Test func maps408And429ToRetryableServer() async {
+        let (u, _) = makeUploader([(429, "slow down")])
+        await expectUploadError(.server(429)) { try await u.uploadSteps(stepRecords(1)) }
+        let (u2, _) = makeUploader([(408, "")])
+        await expectUploadError(.server(408)) { try await u2.uploadSteps(stepRecords(1)) }
+    }
+
+    /// Fails token requests, answers uploads with the queued status.
+    private struct TokenFailingTransport: HTTPTransport {
+        let uploadStatus: Int
+        func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            if request.url?.path == "/api/oauth/token" { throw URLError(.notConnectedToInternet) }
+            return (Data(), HTTPURLResponse(url: request.url!, statusCode: uploadStatus, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+
+    private func uploader(expiresIn: TimeInterval, uploadStatus: Int) -> NocturneUploader {
+        let t = TokenFailingTransport(uploadStatus: uploadStatus)
+        let store = InMemoryCredentialStore(Credentials(
+            server: server, clientID: "abc",
+            tokens: TokenSet(accessToken: "at", refreshToken: "rt", expiresAt: fixedNow.addingTimeInterval(expiresIn))))
+        return NocturneUploader(server: server, tokens: TokenManager(store: store, transport: t, now: { fixedNow }), transport: t)
+    }
+
+    @Test func proactiveRefreshConnectivityFailureMapsToNetwork() async {
+        let u = uploader(expiresIn: 0, uploadStatus: 200)
+        await expectUploadError(.network(URLError(.notConnectedToInternet).localizedDescription)) {
+            try await u.uploadSteps(stepRecords(1))
+        }
+    }
+
+    @Test func forcedRefreshConnectivityFailureMapsToNetwork() async {
+        let u = uploader(expiresIn: 3600, uploadStatus: 401)
+        await expectUploadError(.network(URLError(.notConnectedToInternet).localizedDescription)) {
+            try await u.uploadSteps(stepRecords(1))
+        }
+    }
 }
