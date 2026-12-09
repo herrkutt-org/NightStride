@@ -1,3 +1,4 @@
+# Reuses the existing distribution certificate in Match-Secrets; never revokes or renews it.
 name: 3. Create Certificates
 run-name: Create Certificates (${{ github.ref_name }})
 
