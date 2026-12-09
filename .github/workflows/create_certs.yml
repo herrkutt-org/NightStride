@@ -1,0 +1,65 @@
+name: 3. Create Certificates
+run-name: Create Certificates (${{ github.ref_name }})
+
+on: [workflow_call, workflow_dispatch]
+
+env:
+  TEAMID: ${{ secrets.TEAMID }}
+  GH_PAT: ${{ secrets.GH_PAT }}
+  GH_TOKEN: ${{ secrets.GH_PAT }}
+  MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+  FASTLANE_KEY_ID: ${{ secrets.FASTLANE_KEY_ID }}
+  FASTLANE_ISSUER_ID: ${{ secrets.FASTLANE_ISSUER_ID }}
+  FASTLANE_KEY: ${{ secrets.FASTLANE_KEY }}
+  FASTLANE_SKIP_UPDATE_CHECK: true
+
+jobs:
+  validate:
+    name: Validate
+    uses: ./.github/workflows/validate_secrets.yml
+    secrets: inherit
+
+  create_certs:
+    name: Certificates
+    needs: validate
+    runs-on: xcode-27
+    steps:
+      # Checks-out the repo
+      - name: Checkout Repo
+        uses: actions/checkout@v5
+
+      # Patch Fastlane Match to not print tables
+      - name: Patch Match Tables
+        run: |
+          TABLE_PRINTER_PATH=$(ruby -e 'puts Gem::Specification.find_by_name("fastlane").gem_dir')/match/lib/match/table_printer.rb
+          if [ -f "$TABLE_PRINTER_PATH" ]; then
+            sed -i "" "/puts(Terminal::Table.new(params))/d" "$TABLE_PRINTER_PATH"
+          else
+            echo "table_printer.rb not found"
+            exit 1
+          fi
+
+      # Install project dependencies
+      - name: Install Project Dependencies
+        run: bundle install
+
+      # Sync the GitHub runner clock with the Windows time server (workaround as suggested in https://github.com/actions/runner/issues/2996)
+      - name: Sync clock
+        run: sudo sntp -sS time.windows.com
+
+      # Create the provisioning profile; the existing Distribution certificate is reused
+      - name: Create provisioning profile
+        id: certs
+        run: |
+          echo "Running Fastlane certs lane..."
+          if bundle exec fastlane certs; then
+            echo "certs_failed=false" >> $GITHUB_OUTPUT
+          else
+            echo "certs_failed=true" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Report certificate result
+        if: ${{ steps.certs.outputs.certs_failed == 'true' }}
+        run: |
+          echo "::error::Fastlane Match could not create the NightStride provisioning profile. If the Distribution certificate in your Match-Secrets repository has expired, renew it by running the certificate workflow in your Loop repository, then run this workflow again. This workflow never revokes or replaces certificates."
+          exit 1
